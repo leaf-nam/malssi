@@ -1,3 +1,5 @@
+import 'package:malssi/core/services/model_date.dart';
+
 class Seed {
   final String id;
   final String dateKey;
@@ -69,7 +71,7 @@ class Seed {
 
   factory Seed.fromMap(Map<String, dynamic> map) {
     final createdAt =
-        (map['createdAt'] as dynamic).toDate() ?? DateTime.now();
+        modelDate(map['createdAt']) ?? modelDate(map['dateKey']) ?? DateTime.now();
     final rawFertilizerStage = map['fertilizerStage'];
     // v1.1.3 초안의 bool 필드(fertilizerUsed)도 읽어 마이그레이션한다.
     final legacyFertilizerUsed = map['fertilizerUsed'] == true;
@@ -87,7 +89,7 @@ class Seed {
       theme: map['theme'] ?? '',
       growthStage: map['growthStage'] ?? 0,
       plantedAt:
-          (map['plantedAt'] as dynamic)?.toDate() ?? createdAt,
+          modelDate(map['plantedAt']) ?? createdAt,
       fertilizerStage: fertilizerStage,
     );
   }

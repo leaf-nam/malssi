@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:malssi/core/constants/seed_themes.dart';
 import 'package:malssi/core/services/debug_clock.dart';
+import 'package:malssi/core/services/history_store.dart';
 import 'package:malssi/core/services/local_store.dart';
 import 'package:malssi/features/quote.dart';
 import 'package:malssi/features/seed/domain/seed.dart';
@@ -68,24 +69,22 @@ class InMemorySeedRepository implements SeedRepository {
 
   static const _dateKeys = {'createdAt', 'plantedAt'};
 
-  /// 저장된 씨앗들을 불러온다. 저장소 미연결·빈 저장소에서는 아무 일도 없다.
-  /// `main()` 시작 시 1회 호출한다.
+  late final _history = _store == null ? null : HistoryStore<Seed>(
+    _store, StoreKeys.seeds,
+    (raw) => Seed.fromMap(decodeDates(raw, _dateKeys)),
+    (item) => item.id,
+  );
+
   Future<void> load() async {
-    final store = _store;
-    if (store == null) return;
-    final raws = await store.readList(StoreKeys.seeds);
+    final items = await _history?.load();
+    if (items == null) return;
     _seeds
       ..clear()
-      ..addEntries(raws.map((raw) {
-        final seed = Seed.fromMap(decodeDates(raw, _dateKeys));
-        return MapEntry(seed.id, seed);
-      }));
+      ..addEntries(items.map((item) => MapEntry(item.id, item)));
   }
 
   Future<void> _persist() async {
-    final store = _store;
-    if (store == null) return;
-    await store.writeList(StoreKeys.seeds, [
+    await _history?.save([
       for (final seed in _seeds.values)
         encodeDates(seed.toMap(), _dateKeys),
     ]);

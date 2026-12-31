@@ -190,7 +190,9 @@ class CollectionNames {
 | quoteId     | `String`   | `quoteId`    | `''` (원천 명언 FK)        |
 | text        | `String`   | `text`       | `''` (명언 스냅샷)         |
 | author      | `String`   | `author`     | `''` (명언 스냅샷)         |
-| harvestedAt | `DateTime` | `harvestedAt`| `DateTime.now()`           |
+| harvestedAt | `DateTime` | `harvestedAt`| 누락 시 씨앗 날짜, 이후 현재 시각 |
+| reviewedAt | `DateTime?` | `reviewedAt` | 기존 기록은 null, 저장·수정 시 기기 시각 |
+| reviewEdited | `bool` | `reviewEdited` | 첫 리뷰는 false, 기존 리뷰를 고치면 true |
 | theme       | `String`   | `theme`      | `''` (수확 시점 `Quote.theme` 스냅샷 — §4.11) |
 | memo        | `String`   | `memo`       | `''` (그날의 후기, 미작성) |
 | fidelityScore | `int`    | `fidelityScore` | `0` (그날의 점수 0~5, `0` = 미평가) |

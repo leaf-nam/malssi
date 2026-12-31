@@ -204,6 +204,7 @@ class _ArchiveScreenState extends State<ArchiveScreen> {
         quoteText: fruit.text,
         author: fruit.author,
         dateLabel: ArchiveScreen.formatDate(fruit.harvestedAt),
+        reviewSummary: _ReviewSummary(fruit: fruit, archive: archive),
         imagePath: ThemeAssets.fruitImage(fruit.theme),
         initialMemo: fruit.memo,
         initialScore: fruit.fidelityScore,
@@ -679,5 +680,39 @@ class _GrassGridState extends State<_GrassGrid> {
             harvestedAt.year, harvestedAt.month, harvestedAt.day))
         .inDays;
     return diff >= 0 && diff <= PlantCell.recentWindow.inDays;
+  }
+}
+
+class _ReviewSummary extends StatelessWidget {
+  const _ReviewSummary({required this.fruit, required this.archive});
+  final Fruit fruit;
+  final ArchiveProvider archive;
+
+  String get _reviewTime {
+    final date = fruit.reviewedAt?.toLocal();
+    if (date == null) return '리뷰 일시 기록 없음';
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${date.year}.${two(date.month)}.${two(date.day)} '
+        '${two(date.hour)}:${two(date.minute)} ${fruit.reviewEdited ? '수정' : '리뷰'}';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final all = archive.reviewStats();
+    final theme = archive.reviewStats(theme: fruit.theme);
+    final lines = [
+      if (!fruit.isReviewed) '아직 리뷰를 남기지 않았어요' else ...[
+        if (fruit.fidelityScore > 0) '별점 ${fruit.fidelityScore}/5',
+        _reviewTime,
+      ],
+      if (all.count > 0)
+        '전체 리뷰 ${all.count}개${all.average == null ? '' : ' · 평균 ${all.average!.toStringAsFixed(1)}점'}',
+      if (fruit.theme.isNotEmpty && theme.average != null)
+        '같은 테마 ${theme.count}개 · 평균 ${theme.average!.toStringAsFixed(1)}점',
+    ];
+    return Column(children: [
+      for (final line in lines)
+        Text(line, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+    ]);
   }
 }

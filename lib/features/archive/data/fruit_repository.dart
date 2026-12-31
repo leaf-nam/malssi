@@ -1,4 +1,5 @@
 import 'package:malssi/core/services/debug_clock.dart';
+import 'package:malssi/core/services/history_store.dart';
 import 'package:malssi/core/services/local_store.dart';
 import 'package:malssi/features/archive/domain/fruit.dart';
 import 'package:malssi/features/quote.dart';
@@ -44,24 +45,27 @@ class InMemoryFruitRepository implements FruitRepository {
   /// 로컬 저장소 (#122). `null`이면 순수 인메모리로 동작한다 (테스트 기본값).
   final LocalStore? _store;
 
-  static const _dateKeys = {'harvestedAt'};
+  static const _dateKeys = {'harvestedAt', 'reviewedAt'};
 
-  /// 저장된 열매들을 불러온다. 저장소 미연결·빈 저장소에서는 아무 일도 없다.
-  /// `main()` 시작 시 1회 호출한다.
+  late final _history = _store == null ? null : HistoryStore<Fruit>(
+    _store, StoreKeys.fruits,
+    (raw) => Fruit.fromMap(decodeDates(raw, _dateKeys)),
+    (item) => item.id,
+  );
+
+  bool _loaded = false;
+
   Future<void> load() async {
-    final store = _store;
-    if (store == null) return;
-    final raws = await store.readList(StoreKeys.fruits);
+    final items = await _history?.load();
+    _loaded = true;
+    if (items == null) return;
     _fruits
       ..clear()
-      ..addAll(raws.map(
-          (raw) => Fruit.fromMap(decodeDates(raw, _dateKeys))));
+      ..addAll(items);
   }
 
   Future<void> _persist() async {
-    final store = _store;
-    if (store == null) return;
-    await store.writeList(StoreKeys.fruits, [
+    await _history?.save([
       for (final fruit in _fruits)
         encodeDates(fruit.toMap(), _dateKeys),
     ]);
@@ -70,6 +74,7 @@ class InMemoryFruitRepository implements FruitRepository {
   @override
   Future<Fruit> harvestFromSeed(
       {required Seed seed, required Quote quote}) async {
+    if (!_loaded && _store != null) await load();
     final fruit = Fruit(
       id: 'fruit-${seed.id}',
       seedId: seed.id,
@@ -113,7 +118,8 @@ class InMemoryFruitRepository implements FruitRepository {
       throw StateError('Fruit not found: $fruitId');
     }
     final updated = _fruits[index]
-        .copyWith(memo: memo, fidelityScore: fidelityScore);
+        .copyWith(memo: memo, fidelityScore: fidelityScore,
+        reviewedAt: _clock(), reviewEdited: _fruits[index].isReviewed);
     _fruits[index] = updated;
     await _persist();
     return updated;

@@ -12,6 +12,22 @@ class ArchiveProvider extends ChangeNotifier {
   List<Fruit> _fruits = List.unmodifiable(const <Fruit>[]);
   List<Fruit> get fruits => _fruits;
 
+  /// 메모만 남긴 경우도 리뷰 수에는 포함하고 평균에서는 제외한다.
+  ({int count, double? average}) reviewStats({String? theme}) {
+    var count = 0;
+    var rated = 0;
+    var total = 0;
+    for (final fruit in _fruits) {
+      if (!fruit.isReviewed || (theme != null && fruit.theme != theme)) continue;
+      count++;
+      if (fruit.fidelityScore > 0) {
+        total += fruit.fidelityScore;
+        rated++;
+      }
+    }
+    return (count: count, average: rated == 0 ? null : total / rated);
+  }
+
   /// 수확일 날짜키(`'YYYY-MM-DD'`) → 열매. 잔디 그리드의 칸 조회용.
   Map<String, Fruit> get fruitsByDateKey => {
         for (final fruit in _fruits) fruit.harvestDateKey: fruit,

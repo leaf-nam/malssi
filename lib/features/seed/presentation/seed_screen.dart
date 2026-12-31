@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
@@ -884,6 +885,33 @@ String normalizeFertilizerText(String value) {
 class _FertilizerSheetState extends State<_FertilizerSheet> {
   final _typingController = TextEditingController();
   final _recorder = AudioRecorder();
+  AudioPlayer? _player;
+  bool _playing = false;
+
+  Future<void> _togglePlayback() async {
+    final path = _recordPath;
+    if (path == null || _recordBusy) return;
+    setState(() {
+      _recordBusy = true;
+      _recordError = null;
+    });
+    try {
+      final player = _player ??= AudioPlayer()
+        ..onPlayerComplete.listen((_) {
+          if (mounted) setState(() => _playing = false);
+        });
+      if (_playing) {
+        await player.stop();
+      } else {
+        await player.play(DeviceFileSource(path));
+      }
+      if (mounted) setState(() => _playing = !_playing);
+    } catch (_) {
+      if (mounted) setState(() => _recordError = '녹음을 재생하지 못했어요.');
+    } finally {
+      if (mounted) setState(() => _recordBusy = false);
+    }
+  }
 
   _FertilizerMethod _method = _FertilizerMethod.typing;
   bool _saving = false;
@@ -934,12 +962,13 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
       final dir = await getTemporaryDirectory();
       final path =
           '${dir.path}/malssi-fertilizer-${DateTime.now().millisecondsSinceEpoch}.m4a';
+      if (!mounted) return;
+      _recordPath = path;
       await _recorder.start(const RecordConfig(), path: path);
       if (!mounted) return;
       setState(() {
         _recording = true;
         _recorded = false;
-        _recordPath = path;
       });
     } catch (e) {
       if (mounted) {
@@ -985,6 +1014,14 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
     final path = _recordPath;
     _recordPath = null;
     _recorded = false;
+    final player = _player;
+    _player = null;
+    _playing = false;
+    try {
+      await player?.dispose();
+    } catch (_) {
+      // 재생 해제에 실패해도 임시 파일 삭제를 시도한다.
+    }
     if (path == null) return;
     try {
       final file = File(path);
@@ -1008,11 +1045,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
     _typingController
       ..removeListener(_onTypingChanged)
       ..dispose();
-    if (_recording) {
-      unawaited(_recorder.cancel().catchError((_) {}));
-    }
-    unawaited(_deleteRecording());
-    unawaited(_recorder.dispose());
+    unawaited(_discardRecording().whenComplete(_recorder.dispose));
     super.dispose();
   }
 
@@ -1096,7 +1129,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
                 ),
               ],
               selected: {_method},
-              onSelectionChanged: _saving
+              onSelectionChanged: _saving || _recordBusy || _recording || _playing
                   ? null
                   : (selected) {
                       setState(() => _method = selected.first);
@@ -1165,6 +1198,13 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
                               : '녹음 시작',
                 ),
               ),
+              if (_recorded)
+                TextButton.icon(
+                  key: const ValueKey('fertilizer-playback'),
+                  onPressed: _saving || _recordBusy ? null : _togglePlayback,
+                  icon: Icon(_playing ? Icons.stop : Icons.play_arrow),
+                  label: Text(_playing ? '재생 중지' : '다시 듣기'),
+                ),
               if (_recordError != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

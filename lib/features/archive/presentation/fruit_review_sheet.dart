@@ -18,6 +18,7 @@ class FruitReviewSheet extends StatefulWidget {
     required this.imagePath,
     required this.initialMemo,
     required this.initialScore,
+    this.reviewSummary,
     this.readOnly = false,
     this.onSave,
     // #123: 명언별 출처. 비어 있으면 출처 버튼을 숨긴다.
@@ -37,6 +38,7 @@ class FruitReviewSheet extends StatefulWidget {
   final String explanation;
 
   /// `true`면 별점·리뷰를 표시만 하고 입력 UI를 숨긴다.
+  final Widget? reviewSummary;
   final bool readOnly;
   final Future<void> Function(
       {required String memo, required int fidelityScore})? onSave;
@@ -159,6 +161,7 @@ class _FruitReviewSheetState extends State<FruitReviewSheet> {
                 ),
               ),
             const SizedBox(height: 8),
+            if (widget.reviewSummary != null) widget.reviewSummary!,
             if (widget.readOnly)
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,

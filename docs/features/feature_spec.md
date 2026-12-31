@@ -56,7 +56,7 @@
      앞당길 수 있다 (#264). 버튼을 누르면 오늘의 명언을 다시 보여 주는 확인
      시트가 열린다. 사용자는 `따라 타이핑` 또는 `음성 녹음` 중 하나를 완료해야
      비료를 줄 수 있다 (#271). 타이핑은 공백·문장부호 차이를 무시하고 원문과
-     비교하며, 녹음은 읽기 행위만 인증하고 파일은 적용 후 삭제한다.
+     비교하며, 녹음은 다시 듣기를 지원하며 파일은 적용하거나 시트를 닫으면 삭제한다.
      같은 단계에서 사용 후에는 버튼 대신 `이번 단계 비료를 주었어요 · 1시간 단축`
      문구를 보여주며, 다음 단계로 오르면 다시 사용할 수 있다.
      다음 단계까지 남은 시간이 1시간 미만이면 단계를 중간부터 시작하지 않고,
@@ -82,6 +82,12 @@
 - **향후 과제 (후속 이슈로 분리)**: 열매에 그날의 명언 충실도 기록 (#41 리뷰 작성으로 해소 예정).
 
 ## 2. 정원 탭 (`/archive`)
+
+- #274 정원 상세에서 별점과 로컬 리뷰 시각(수정 여부 포함)을 표시한다.
+  시각이 없는 기존 리뷰는 기록 없음으로 표시한다. 전체와 동일 테마의 리뷰 수 및
+  평균을 보여 준다. 메모만 남긴 열매도 개수에 포함하며 평균은 1~5점만 집계한다.
+- #275 씨앗과 열매는 항목별로 복원한다. 손상 원본을 보존하고 전체 복원 실패 시
+  덮어쓰기를 차단한다. [복구 절차](../releases/1.1.4.md)를 참고한다.
 
 - **요구**: 지금까지 수확한 열매들을 기록한다.
   GitHub 잔디 스타일로 **연도별 그리드**로 보여주고, 각 칸은 해당 날짜 열매의
@@ -208,7 +214,7 @@
 | 3 | 설정 | `settings` | `AppSettings` | `SettingsRepository` | `SettingsScreen`, `SettingsProvider` | 구현됨 |
 | 4 | 첫 실행 도움말 | — (로컬 플래그) | — | `OnboardingRepository` | `OnboardingScreen`, `OnboardingProvider` | 구현됨 (#130) |
 | 5 | 랜딩 (매 실행) | — | — | — | `LandingScreen` (`lib/features/landing/presentation/`) | 구현됨 (#162) |
-| 6 | 스토어 업데이트 유도 | — | — | — (스토어 직접 조회) | `UpdateGate` (`lib/core/widgets/update_gate.dart`, `upgrader` 패키지) | 구현됨 (#192) |
+| 6 | 스토어 업데이트 유도 | — | — | — (스토어 직접 조회) | `UpdateGate` (`lib/core/widgets/update_gate.dart`, `upgrader` 패키지) | 랜딩·첫 도움말 종료 후 실행당 한 번 권장, 스토어 확인 실패 시 통과 (#192, #233) |
 | 7 | 홈 위젯 | — (App Group 공유) | — | — | `HomeWidgetService` + 네이티브 위젯 (Android `MalssiWidgetProvider`, iOS `MalssiWidget`) | 구현됨 (#139, 성장 상태·잠금화면 #242) |
 | 8 | 성장 Live Activity | — (App Group 공유) | — | — | `LiveActivityService` + `MalssiGrowthActivity` (iOS) + `MalssiLiveActivityManager` (Android) | 구현됨 (#248, #266~#268 — 0단계 즉시 시작·네이티브 시간 기반 단계·완성 후 열매) |
 

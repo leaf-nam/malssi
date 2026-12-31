@@ -1822,7 +1822,9 @@ void main() {
           .tap(find.byKey(const ValueKey('grass-2026-09-04')));
       await tester.pumpAndSettle();
 
-      // 저장된 별점·리뷰만 표시된다.
+      expect(find.text('별점 4/5'), findsOneWidget);
+      expect(find.text('2026.09.04 12:00 리뷰'), findsOneWidget);
+      expect(find.text('전체 리뷰 1개 · 평균 4.0점'), findsOneWidget);
       expect(find.text('오늘 충실히 살았다'), findsOneWidget);
       expect(find.text('리뷰 저장하기'), findsNothing);
       expect(find.byType(TextField), findsNothing);

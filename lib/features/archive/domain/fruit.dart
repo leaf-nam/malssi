@@ -1,3 +1,5 @@
+import 'package:malssi/core/services/model_date.dart';
+
 class Fruit {
   final String id;
   final String seedId;
@@ -5,6 +7,8 @@ class Fruit {
   final String text;
   final String author;
   final DateTime harvestedAt;
+  final DateTime? reviewedAt;
+  final bool reviewEdited;
 
   /// 수확 시점의 테마 스냅샷 (`SeedTheme` 값 중 1개, 미분류는 `''`).
   final String theme;
@@ -30,6 +34,8 @@ class Fruit {
     required this.text,
     required this.author,
     required this.harvestedAt,
+    this.reviewedAt,
+    this.reviewEdited = false,
     this.theme = '',
     this.memo = '',
     this.fidelityScore = 0,
@@ -45,7 +51,9 @@ class Fruit {
       text: map['text'] ?? '',
       author: map['author'] ?? '',
       harvestedAt:
-          (map['harvestedAt'] as dynamic).toDate() ?? DateTime.now(),
+          modelDate(map['harvestedAt']) ?? modelDate(map['seedId']) ?? DateTime.now(),
+      reviewedAt: modelDate(map['reviewedAt']),
+      reviewEdited: map['reviewEdited'] == true,
       theme: map['theme'] ?? '',
       memo: map['memo'] ?? '',
       fidelityScore: map['fidelityScore'] ?? 0,
@@ -62,6 +70,8 @@ class Fruit {
       'text': text,
       'author': author,
       'harvestedAt': harvestedAt,
+      'reviewedAt': reviewedAt,
+      'reviewEdited': reviewEdited,
       'theme': theme,
       'memo': memo,
       'fidelityScore': fidelityScore,
@@ -77,6 +87,8 @@ class Fruit {
     String? text,
     String? author,
     DateTime? harvestedAt,
+    DateTime? reviewedAt,
+    bool? reviewEdited,
     String? theme,
     String? memo,
     int? fidelityScore,
@@ -90,6 +102,8 @@ class Fruit {
       text: text ?? this.text,
       author: author ?? this.author,
       harvestedAt: harvestedAt ?? this.harvestedAt,
+      reviewedAt: reviewedAt ?? this.reviewedAt,
+      reviewEdited: reviewEdited ?? this.reviewEdited,
       theme: theme ?? this.theme,
       memo: memo ?? this.memo,
       fidelityScore: fidelityScore ?? this.fidelityScore,
