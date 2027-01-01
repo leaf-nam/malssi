@@ -1,0 +1,196 @@
+name: Store release
+on:
+  pull_request:
+    branches: [main, 'release/**']
+    types: [opened, synchronize, reopened, closed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FASTLANE_OPT_OUT_USAGE: '1'
+  FASTLANE_SKIP_UPDATE_CHECK: '1'
+  RELEASE_BRANCH: ${{ github.base_ref == 'main' && github.head_ref || github.base_ref || github.ref_name }}
+  RELEASE_PR: ${{ github.event.pull_request.number }}
+  STORE_RELEASE_ENABLED: ${{ vars.STORE_RELEASE_ENABLED }}
+
+jobs:
+  verify:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.action != 'closed' && (github.base_ref != 'main' || startsWith(github.head_ref, 'release/'))) ||
+      (github.event.pull_request.merged && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') &&
+       github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.notes.outputs.version }}
+      build: ${{ steps.notes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - run: |
+          python3 -m unittest discover -s tool/release
+          ruby tool/release/cloud_test.rb
+          bundle exec fastlane lanes
+      - id: notes
+        if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+        env:
+          BASE_SHA: ${{ github.base_ref == 'main' && github.event.pull_request.base.sha || '' }}
+        run: python3 tool/release/prepare.py
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+      - run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
+      - run: echo "Verified $RELEASE_BRANCH. Manual runs and unmerged PRs never publish." >> "$GITHUB_STEP_SUMMARY"
+
+  tag:
+    needs: verify
+    if: >-
+      github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged && github.base_ref == 'main' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      startsWith(github.head_ref, 'release/') && vars.STORE_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: store-production
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check configuration without exposing credentials
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
+          RELEASE_EMAIL: ${{ secrets.RELEASE_EMAIL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        run: python3 tool/release/preflight.py
+      - name: Pin the verified commit for Xcode Cloud
+        env:
+          TAG: v${{ needs.verify.outputs.version }}
+          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          test "$GITHUB_SHA" = "$MERGE_SHA"
+          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
+          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+            test "$(git rev-list -1 "$TAG")" = "$MERGE_SHA"
+          else
+            git push origin "$MERGE_SHA:refs/tags/$TAG"
+          fi
+
+  android:
+    needs: [verify, tag]
+    runs-on: ubuntu-latest
+    environment: store-production
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          channel: stable
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - run: |
+          python3 tool/release/prepare.py
+          flutter pub get --enforce-lockfile
+      - name: Build signed Android App Bundle
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+        run: |
+          umask 077
+          trap 'rm -f android/key.properties android/app/upload-keystore.jks' EXIT
+          printf '%s' "$UPLOAD_KEYSTORE_BASE64" | base64 --decode > android/app/upload-keystore.jks
+          printf '%s' "$ANDROID_KEY_PROPERTIES_BASE64" | base64 --decode > android/key.properties
+          unset UPLOAD_KEYSTORE_BASE64 ANDROID_KEY_PROPERTIES_BASE64
+          flutter build appbundle --release --no-pub
+      - run: bundle exec fastlane play_release
+        env:
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+
+  ios:
+    needs: [verify, tag]
+    runs-on: ubuntu-latest
+    environment: store-production
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - run: python3 tool/release/prepare.py
+      - run: bundle exec fastlane apple_release
+        env:
+          APP_VERSION: ${{ needs.verify.outputs.version }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
+
+  release:
+    needs: [verify, android, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tool/release/prepare.py
+      - env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --verify-tag --title "말씨 $VERSION" --notes-file build/release-notes/github.md
+
+  notify:
+    needs: [verify, tag, android, ios, release]
+    if: >-
+      always() && github.event_name == 'pull_request' && github.event.action == 'closed' &&
+      github.event.pull_request.merged && github.base_ref == 'main' &&
+      startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository &&
+      vars.STORE_RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: store-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tool/release/notify.py
+        env:
+          RELEASE_EMAIL: ${{ secrets.RELEASE_EMAIL }}
+          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+          APP_VERSION: ${{ needs.verify.outputs.version || github.head_ref }}
+          VERIFY_RESULT: ${{ needs.verify.result }}
+          ANDROID_RESULT: ${{ needs.android.result }}
+          IOS_RESULT: ${{ needs.ios.result }}
+          RELEASE_RESULT: ${{ needs.release.result }}
