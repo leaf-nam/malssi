@@ -1,5 +1,3 @@
-require_relative "cloud_build"
-
 before_all do
   UI.user_error!("Run from the merged release workflow") unless
     ENV["GITHUB_ACTIONS"] == "true" && ENV["GITHUB_EVENT_NAME"] == "pull_request" &&
@@ -18,36 +16,4 @@ lane :play_release do
     skip_upload_changelogs: false,
     changes_not_sent_for_review: false, rescue_changes_not_sent_for_review: false
   )
-end
-
-lane :apple_release do
-  key = app_store_connect_api_key(
-    key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
-    key_content: ENV.fetch("ASC_KEY_P8_BASE64"), is_key_content_base64: true,
-    in_house: false
-  )
-  version = ENV.fetch("APP_VERSION")
-  number = CloudBuild.new(
-    workflow: ENV.fetch("XCODE_WORKFLOW_ID"), version: version, sha: ENV.fetch("GITHUB_SHA"),
-    token: lambda { Spaceship::ConnectAPI::Token.create(**key).text }
-  ).wait
-  upload_to_app_store(
-    api_key: key, app_identifier: "com.leaf.malssi", app_version: version,
-    build_number: number, skip_binary_upload: true, skip_screenshots: true,
-    release_notes: { "ko" => File.read(File.join(ENV.fetch("GITHUB_WORKSPACE"), "build/release-notes/ios.txt")) },
-    force: true, submit_for_review: true, automatic_release: true,
-    precheck_include_in_app_purchases: false
-  )
-  # Deliver can return without submitting if its precheck fails.
-  app = Spaceship::ConnectAPI::App.find("com.leaf.malssi")
-  accepted = %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_APPLE_RELEASE PROCESSING_FOR_APP_STORE READY_FOR_SALE READY_FOR_DISTRIBUTION]
-  current = nil
-  12.times do
-    current = app.get_app_store_versions(filter: { platform: "IOS", versionString: version }, includes: "build").first
-    break if current && current.build&.version == number && accepted.include?(current.app_store_state)
-    sleep 10
-  end
-  unless current && current.build&.version == number && accepted.include?(current.app_store_state)
-    UI.user_error!("App Store Connect did not confirm review submission. Check the version before retrying.")
-  end
 end

@@ -38,7 +38,6 @@ jobs:
           bundler-cache: true
       - run: |
           python3 -m unittest discover -s tool/release
-          ruby tool/release/cloud_test.rb
           bundle exec fastlane lanes
       - id: notes
         if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
@@ -75,14 +74,8 @@ jobs:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
           ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-          XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
-          RELEASE_EMAIL: ${{ secrets.RELEASE_EMAIL }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
         run: python3 tool/release/preflight.py
-      - name: Pin the verified commit for Xcode Cloud
+      - name: Tag the verified release commit
         env:
           TAG: v${{ needs.verify.outputs.version }}
           MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
@@ -134,30 +127,8 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
 
-  ios:
-    needs: [verify, tag]
-    runs-on: ubuntu-latest
-    environment: store-production
-    timeout-minutes: 115
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@v1
-        with:
-          ruby-version: '4.0'
-          bundler-cache: true
-      - run: python3 tool/release/prepare.py
-      - run: bundle exec fastlane apple_release
-        env:
-          APP_VERSION: ${{ needs.verify.outputs.version }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
-          XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
-
   release:
-    needs: [verify, android, ios]
+    needs: [verify, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -171,26 +142,3 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" --verify-tag --title "말씨 $VERSION" --notes-file build/release-notes/github.md
-
-  notify:
-    needs: [verify, tag, android, ios, release]
-    if: >-
-      always() && github.event_name == 'pull_request' && github.event.action == 'closed' &&
-      github.event.pull_request.merged && github.base_ref == 'main' &&
-      startsWith(github.head_ref, 'release/') && github.event.pull_request.head.repo.full_name == github.repository &&
-      vars.STORE_RELEASE_ENABLED == 'true'
-    runs-on: ubuntu-latest
-    environment: store-production
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: python3 tool/release/notify.py
-        env:
-          RELEASE_EMAIL: ${{ secrets.RELEASE_EMAIL }}
-          GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
-          APP_VERSION: ${{ needs.verify.outputs.version || github.head_ref }}
-          VERIFY_RESULT: ${{ needs.verify.result }}
-          ANDROID_RESULT: ${{ needs.android.result }}
-          IOS_RESULT: ${{ needs.ios.result }}
-          RELEASE_RESULT: ${{ needs.release.result }}

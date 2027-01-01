@@ -21,13 +21,12 @@ def validate(branch, pubspec, previous, markdown):
         if tuple(map(int, version.split("."))) <= tuple(map(int, old.split("."))) or int(build) <= int(number):
             raise ValueError("Both app version and Android build number must increase")
     blocks = re.findall(r"^```(?:text)?\n(.*?)^```[ \t]*$", markdown, re.M | re.S)
-    if len(blocks) not in (1, 2):
-        raise ValueError("Provide one shared note or Play then App Store notes")
-    play, apple = blocks[0].strip(), blocks[-1].strip()
-    for note, limit in ((play, 500), (apple, 4000)):
-        if not note or len(note) > limit or version not in note.splitlines()[0]:
-            raise ValueError(f"Check version and length of notes (max {limit})")
-    return version, build, play, apple
+    if not blocks:
+        raise ValueError("Missing Google Play release notes")
+    play = blocks[0].strip()
+    if not play or len(play) > 500 or version not in play.splitlines()[0]:
+        raise ValueError("Check Google Play release notes version and length (max 500)")
+    return version, build, play
 
 
 def prepare():
@@ -42,21 +41,20 @@ def prepare():
     branch = os.environ["RELEASE_BRANCH"]
     if branch == "main" and os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
         branch = f"release/{version}"
-    version, build, play, apple = validate(
+    version, build, play = validate(
         branch, pubspec, previous,
         Path(f"docs/releases/{version}.md").read_text())
     root = Path("build/release-notes")
     changes = root / "android/ko-KR/changelogs"
     changes.mkdir(parents=True, exist_ok=True)
     (changes / f"{build}.txt").write_text(play)
-    (root / "ios.txt").write_text(apple)
     pr = os.getenv("RELEASE_PR", "")
     suffix = f"\n\n포함: #{int(pr)} 말씨 {version} 릴리스" if pr else ""
     (root / "github.md").write_text(play + suffix + "\n")
     if os.getenv("GITHUB_OUTPUT"):
         with open(os.environ["GITHUB_OUTPUT"], "a") as out:
             print(f"version={version}\nbuild={build}", file=out)
-    print(f"Release {version}+{build}, Play {len(play)}, App Store {len(apple)}")
+    print(f"Release {version}+{build}, Play {len(play)}")
 
 
 if __name__ == "__main__":
