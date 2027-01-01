@@ -1,3 +1,4 @@
+import 'package:malssi/features/seed/domain/fertilizer_prompt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -1437,8 +1438,13 @@ void main() {
 
       expect(find.text('비료를 주기 전에 오늘의 말씨를 한 번 더 읽어보세요.'),
           findsOneWidget);
-      expect(find.textContaining(keepWordsTogether(quote.text)),
-          findsNWidgets(2)); // 화면 뒤 명언 + 시트 명언
+      final prompt = FertilizerPrompt(quote.text);
+      expect(find.textContaining(keepWordsTogether(prompt.masked)), findsOneWidget);
+      await tester.tap(find.text('원문 보기'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(keepWordsTogether(quote.text)), findsNWidgets(2));
+      await tester.tap(find.text('빈칸 다시 보기'));
+      await tester.pumpAndSettle();
       expect(find.text('— ${quote.author}'), findsWidgets);
 
       // 인증 전에는 비료를 줄 수 없다.
@@ -1446,10 +1452,10 @@ void main() {
           find.byKey(const ValueKey('fertilizer-confirm')));
       expect(confirm.onPressed, isNull);
 
-      // 공백을 달리 적어도 따라 타이핑으로 인증된다.
+      // 공백을 달리 적어도 빈칸 입력으로 인증된다.
       await tester.enterText(
         find.byKey(const ValueKey('fertilizer-typing-field')),
-        '  ${quote.text.replaceAll(' ', '   ')}  ',
+        '  ${prompt.answers.join('   ')}  ',
       );
       await tester.pumpAndSettle();
       confirm = tester.widget<ElevatedButton>(
@@ -1480,10 +1486,10 @@ void main() {
       await tester.pumpAndSettle();
 
       await tester.enterText(
-          find.byKey(const ValueKey('fertilizer-typing-field')), '다른 문장');
+          find.byKey(const ValueKey('fertilizer-typing-field')), '빈칸에 맞지 않는 다른 문장입니다');
       await tester.pumpAndSettle();
 
-      expect(find.text('명언과 조금 달라요. 다시 확인해 주세요.'), findsOneWidget);
+      expect(find.text('빈칸에 들어갈 말을 다시 확인해 주세요.'), findsOneWidget);
       final confirm = tester.widget<ElevatedButton>(
           find.byKey(const ValueKey('fertilizer-confirm')));
       expect(confirm.onPressed, isNull);

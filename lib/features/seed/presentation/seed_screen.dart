@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:malssi/features/seed/domain/fertilizer_prompt.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:record/record.dart';
@@ -856,7 +857,7 @@ class _GrowingSeed extends StatelessWidget {
 
 /// 비료 주기 확인 시트 (#264, #271).
 /// 비료를 주기 전에 오늘의 명언을 한 번 더 읽고 마음에 새기도록 한다.
-/// `따라 타이핑` 또는 `음성 녹음` 중 하나를 완료해야 비료를 줄 수 있다.
+/// `빈칸 채우기` 또는 `음성 녹음` 중 하나를 완료해야 비료를 줄 수 있다.
 /// 단계마다 1회, 이번 단계 성장을 1시간 앞당긴다.
 class _FertilizerSheet extends StatefulWidget {
   const _FertilizerSheet({required this.quote, required this.onApply});
@@ -869,18 +870,6 @@ class _FertilizerSheet extends StatefulWidget {
 }
 
 enum _FertilizerMethod { typing, voice }
-
-/// 타이핑 비교용 정규화 (#271).
-/// 공백·줄바꿈·따옴표·문장부호 차이는 무시하고 글자만 비교한다.
-String normalizeFertilizerText(String value) {
-  return value
-      .toLowerCase()
-      .replaceAll(RegExp(r'[\s\u00A0]'), '')
-      .replaceAll(
-        RegExp(r'''["'“”‘’.,!?…·:;\-—–()\[\]{}<>《》「」『』]'''),
-        '',
-      );
-}
 
 class _FertilizerSheetState extends State<_FertilizerSheet> {
   final _typingController = TextEditingController();
@@ -921,9 +910,10 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
   String? _recordPath;
   String? _recordError;
 
-  bool get _typingMatches =>
-      normalizeFertilizerText(_typingController.text) ==
-      normalizeFertilizerText(widget.quote.text);
+  late final _prompt = FertilizerPrompt(widget.quote.text);
+  bool _showOriginal = false;
+
+  bool get _typingMatches => _prompt.matches(_typingController.text);
 
   bool get _reflectionDone => switch (_method) {
         _FertilizerMethod.typing => _typingMatches,
@@ -953,7 +943,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
       if (!allowed) {
         if (mounted) {
           setState(() {
-            _recordError = '마이크 권한이 필요해요. 따라 타이핑으로 진행할 수 있어요.';
+            _recordError = '마이크 권한이 필요해요. 빈칸 채우기로 진행할 수 있어요.';
           });
         }
         return;
@@ -973,7 +963,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _recordError = '녹음을 시작하지 못했어요. 따라 타이핑으로 진행할 수 있어요.';
+          _recordError = '녹음을 시작하지 못했어요. 빈칸 채우기로 진행할 수 있어요.';
         });
       }
     } finally {
@@ -1098,7 +1088,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
             ),
             const SizedBox(height: 20),
             Text(
-              '"${keepWordsTogether(widget.quote.text)}"',
+              '"${keepWordsTogether(typing && !_showOriginal && !_typingMatches ? _prompt.masked : widget.quote.text)}"',
               textAlign: TextAlign.center,
               style: AppTheme.quoteTextStyle(
                 fontSize: quoteFontSizeFor(widget.quote.text),
@@ -1119,7 +1109,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
               segments: const [
                 ButtonSegment(
                   value: _FertilizerMethod.typing,
-                  label: Text('따라 타이핑'),
+                  label: Text('빈칸 채우기'),
                   icon: Icon(Icons.keyboard_alt_outlined, size: 18),
                 ),
                 ButtonSegment(
@@ -1137,20 +1127,25 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
             ),
             const SizedBox(height: 16),
             if (typing) ...[
+              if (!_typingMatches)
+                TextButton(
+                  onPressed: () => setState(() => _showOriginal = !_showOriginal),
+                  child: Text(_showOriginal ? '빈칸 다시 보기' : '원문 보기'),
+                ),
               TextField(
                 key: const ValueKey('fertilizer-typing-field'),
                 controller: _typingController,
                 enabled: !_saving,
-                maxLines: 4,
-                minLines: 2,
-                textInputAction: TextInputAction.newline,
+                textInputAction: TextInputAction.done,
                 decoration: InputDecoration(
-                  hintText: '위 명언을 그대로 따라 적어보세요.',
+                  hintText: _prompt.answers.length == 1
+                      ? '빈칸에 들어갈 말을 적어보세요.'
+                      : '빈칸 두 곳을 순서대로 적어보세요.',
                   border: const OutlineInputBorder(),
                   isDense: true,
                   helperText: '공백·문장부호는 달라도 괜찮아요.',
-                  errorText: _typingController.text.isNotEmpty && !_typingMatches
-                      ? '명언과 조금 달라요. 다시 확인해 주세요.'
+                  errorText: _typingController.text.trim().runes.length >= _prompt.answers.join().runes.length && !_typingMatches
+                      ? '빈칸에 들어갈 말을 다시 확인해 주세요.'
                       : null,
                 ),
               ),
@@ -1158,7 +1153,7 @@ class _FertilizerSheetState extends State<_FertilizerSheet> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(
-                    '명언을 잘 따라 적었어요.',
+                    '빈칸을 모두 채웠어요.',
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 12, color: colors.primary),
                   ),
