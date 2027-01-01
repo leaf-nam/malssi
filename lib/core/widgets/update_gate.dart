@@ -1,40 +1,92 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:upgrader/upgrader.dart';
 
-/// 스토어 업데이트 유도 (#192). `upgrader` 패키지로 Play·App Store 버전을
-/// 직접 조회하고 한글 안내창을 띄운다. 백엔드가 필요 없다.
-/// - Android: Play 스토어 버전 조회 → 안내창 → 스토어 이동.
-/// - iOS: 번들 ID로 App Store 조회 → 안내창 → 스토어 이동.
-/// - 권장 모드(닫기 가능). 강제 전환은 `Upgrader(minAppVersion: ...)` 한 줄이면 된다.
-/// - 테스트에서는 [enabled]를 `false`로 둔다 (스토어 조회 네트워크 방지).
-///   `AppShell(updateCheckEnabled: ...)`로 주입한다.
-/// - #233: 스토어 미게시·내부 트랙·조회 실패 시에는 안내 없이 통과한다
-///   (조용히 통과가 정상). 디버그 빌드에서는 `debugLogging`으로 조회 과정을
-///   로그에 남기니, 미동작 시 `upgrader:` 로그부터 확인한다.
-class UpdateGate extends StatelessWidget {
+/// 랜딩 자동 이동이 끝난 뒤 루트 Navigator에서 업데이트를 안내한다.
+class UpdateGate extends StatefulWidget {
   const UpdateGate({
     super.key,
     required this.child,
+    required this.router,
     this.enabled = true,
+    this.upgrader,
   });
 
   final Widget child;
-
-  /// `false`면 조회 없이 자식을 그대로 보여준다 (테스트용).
+  final GoRouter router;
   final bool enabled;
+  final StartupUpgrader? upgrader;
+
+  @override
+  State<UpdateGate> createState() => _UpdateGateState();
+}
+
+class _UpdateGateState extends State<UpdateGate> {
+  StartupUpgrader? _upgrader;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.enabled) {
+      widget.router.routerDelegate.addListener(_checkRoute);
+      _checkRoute();
+    }
+  }
+
+  void _checkRoute() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _upgrader != null) return;
+      final delegate = widget.router.routerDelegate;
+      final path = delegate.currentConfiguration.uri.path;
+      if (path.isEmpty || path == '/landing' || path == '/onboarding') return;
+      delegate.removeListener(_checkRoute);
+      setState(() => _upgrader = widget.upgrader ?? StartupUpgrader());
+    });
+  }
+
+  @override
+  void dispose() {
+    widget.router.routerDelegate.removeListener(_checkRoute);
+    _upgrader?.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    if (!enabled) return child;
-    return UpgradeAlert(
-      upgrader: Upgrader(
-        messages: MalssiUpgraderMessages(),
-        // #233: 디버그에서만 조회 과정을 로그로 남긴다 (릴리즈 동작 불변).
-        debugLogging: kDebugMode,
-      ),
-      child: child,
+    if (!widget.enabled) return widget.child;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        widget.child,
+        if (_upgrader != null)
+          UpgradeAlert(
+            navigatorKey: widget.router.routerDelegate.navigatorKey,
+            upgrader: _upgrader!,
+            showIgnore: false,
+          ),
+      ],
     );
+  }
+}
+
+/// 기본 3일 대기 대신 실행마다 새 버전을 한 번만 안내한다 (#233).
+class StartupUpgrader extends Upgrader {
+  StartupUpgrader()
+    : super(
+        messages: MalssiUpgraderMessages(),
+        debugLogging: kDebugMode,
+        checkOnResume: false,
+        durationUntilAlertAgain: Duration.zero,
+      );
+
+  bool _shown = false;
+
+  @override
+  bool shouldDisplayUpgrade() {
+    if (_shown || !super.shouldDisplayUpgrade()) return false;
+    _shown = true;
+    return true;
   }
 }
 

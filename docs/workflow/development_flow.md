@@ -195,7 +195,13 @@ LLM 에이전트는 이슈 목록을 조회하여 처리할 이슈를 제안하�
 
 - 릴리스 PR (`release/*` → `main`)을 만들고 실기기 테스트 후 한 번에 머지합니다
   (개발자가 직접 테스트·머지).
-- 머지 후 태그 + GitHub Release를 발행합니다:
+- [스토어 배포 하네스](store_release.md)의 `STORE_RELEASE_ENABLED` 값을 PR 설명에 남깁니다.
+  활성화하면 머지 후 GitHub Actions가 검증한 커밋에 태그를 생성하고 Google Play에
+  프로덕션 출시 심사를 요청합니다. 제출이 성공하면 GitHub Release를 발행합니다.
+  iOS는 기존 Xcode Cloud에서 독립적으로 처리합니다. 실패하면 Play Console에서
+  실제 제출 상태를 확인하고 실패한 작업만 재시도합니다.
+- 자동 배포를 끈 경우에만 다음 수동 태그 및 GitHub Release 절차를 사용합니다.
+  Xcode Cloud에 태그 트리거가 설정돼 있으면 수동 태그도 빌드를 시작합니다.
   ```sh
   git tag vX.Y.Z origin/main
   git push origin vX.Y.Z

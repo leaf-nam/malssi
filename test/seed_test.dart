@@ -1,3 +1,4 @@
+import 'package:malssi/features/seed/domain/fertilizer_prompt.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -110,6 +111,21 @@ void main() {
     test('dateKeyFor formats YYYY-MM-DD', () {
       expect(Seed.dateKeyFor(DateTime(2026, 9, 4)), '2026-09-04');
       expect(Seed.dateKeyFor(DateTime(2026, 1, 5)), '2026-01-05');
+    });
+
+    test('fertilizer typing ignores spaces and punctuation (#271)', () {
+      expect(
+        normalizeFertilizerText('"오늘도  잘 살아보세!"'),
+        normalizeFertilizerText('오늘도잘살아보세'),
+      );
+      expect(
+        normalizeFertilizerText('Life is good.'),
+        normalizeFertilizerText('life is good'),
+      );
+      expect(
+        normalizeFertilizerText('오늘도 잘 살아보세'),
+        isNot(normalizeFertilizerText('내일도 잘 살아보세')),
+      );
     });
 
     test('fromMap/toMap/copyWith round-trip', () {
@@ -428,6 +444,69 @@ void main() {
 
         expect(planted.isGrowing, isTrue);
       });
+    });
+
+    test('applyFertilizer keeps the next stage at 2 hours under 1 hour (#272)',
+        () async {
+      var now = DateTime(2026, 9, 4, 8);
+      final repo = InMemorySeedRepository(clock: () => now);
+      final seed = await repo.getTodaySeed();
+      await repo.plantSeed(
+        seedId: seed.id,
+        quote: Quote(
+          id: 'seed-1',
+          text: 't',
+          author: 'a',
+          likes: 0,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+
+      // 1시간 30분 경과 → 다음 단계까지 30분 남은 상태.
+      now = DateTime(2026, 9, 4, 9, 30);
+      final fertilized = await repo.applyFertilizer(seedId: seed.id);
+
+      // 현재 단계를 마무리하고 다음 단계의 경과 시간을 0으로 맞춘다.
+      expect(fertilized.growthStage, 1);
+      expect(fertilized.plantedAt,
+          now.subtract(const Duration(hours: 2)));
+
+      // 다음 단계는 2시간 온전히 유지된다.
+      now = DateTime(2026, 9, 4, 11, 29);
+      expect((await repo.getActiveSeed()).growthStage, 1);
+      now = DateTime(2026, 9, 4, 11, 30);
+      expect((await repo.getActiveSeed()).growthStage, 2);
+    });
+
+    test('applyFertilizer subtracts 1 hour when a stage is far ahead (#272)',
+        () async {
+      var now = DateTime(2026, 9, 4, 8);
+      final repo = InMemorySeedRepository(clock: () => now);
+      final seed = await repo.getTodaySeed();
+      await repo.plantSeed(
+        seedId: seed.id,
+        quote: Quote(
+          id: 'seed-1',
+          text: 't',
+          author: 'a',
+          likes: 0,
+          createdAt: DateTime(2026, 1, 1),
+        ),
+      );
+
+      // 30분 경과 → 다음 단계까지 1시간 30분 남음.
+      now = DateTime(2026, 9, 4, 8, 30);
+      final fertilized = await repo.applyFertilizer(seedId: seed.id);
+
+      expect(fertilized.growthStage, 0);
+      expect(fertilized.plantedAt,
+          now.subtract(const Duration(hours: 1, minutes: 30)));
+
+      // 1시간 단축만 적용되어 다음 단계는 30분 뒤에 온다.
+      now = DateTime(2026, 9, 4, 8, 59);
+      expect((await repo.getActiveSeed()).growthStage, 0);
+      now = DateTime(2026, 9, 4, 9, 0);
+      expect((await repo.getActiveSeed()).growthStage, 1);
     });
 
     test('getActiveSeed yields to today when completion is stale (#109)',
@@ -1359,9 +1438,29 @@ void main() {
 
       expect(find.text('비료를 주기 전에 오늘의 말씨를 한 번 더 읽어보세요.'),
           findsOneWidget);
-      expect(find.textContaining(keepWordsTogether(quote.text)),
-          findsNWidgets(2)); // 화면 뒤 명언 + 시트 명언
+      final prompt = FertilizerPrompt(quote.text);
+      expect(find.textContaining(keepWordsTogether(prompt.masked)), findsOneWidget);
+      await tester.tap(find.text('원문 보기'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining(keepWordsTogether(quote.text)), findsNWidgets(2));
+      await tester.tap(find.text('빈칸 다시 보기'));
+      await tester.pumpAndSettle();
       expect(find.text('— ${quote.author}'), findsWidgets);
+
+      // 인증 전에는 비료를 줄 수 없다.
+      var confirm = tester.widget<ElevatedButton>(
+          find.byKey(const ValueKey('fertilizer-confirm')));
+      expect(confirm.onPressed, isNull);
+
+      // 공백을 달리 적어도 빈칸 입력으로 인증된다.
+      await tester.enterText(
+        find.byKey(const ValueKey('fertilizer-typing-field')),
+        '  ${prompt.answers.join('   ')}  ',
+      );
+      await tester.pumpAndSettle();
+      confirm = tester.widget<ElevatedButton>(
+          find.byKey(const ValueKey('fertilizer-confirm')));
+      expect(confirm.onPressed, isNotNull);
 
       // 확인을 누르면 이번 단계 성장이 1시간 당겨진다.
       await tester.tap(find.byKey(const ValueKey('fertilizer-confirm')));
@@ -1372,6 +1471,50 @@ void main() {
           Seed.fertilizerReduction);
       expect(find.text('이번 단계 비료를 주었어요 · 1시간 단축'), findsOneWidget);
       expect(find.byKey(const ValueKey('fertilizer-button')), findsNothing);
+    });
+
+    testWidgets('fertilizer typing must match the quote (#271)',
+        (tester) async {
+      final provider = _buildProvider();
+      await provider.ensureTodaySeed();
+
+      await tester.pumpWidget(_wrap(provider));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('씨앗 심기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('fertilizer-button')));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+          find.byKey(const ValueKey('fertilizer-typing-field')), '빈칸에 맞지 않는 다른 문장입니다');
+      await tester.pumpAndSettle();
+
+      expect(find.text('빈칸에 들어갈 말을 다시 확인해 주세요.'), findsOneWidget);
+      final confirm = tester.widget<ElevatedButton>(
+          find.byKey(const ValueKey('fertilizer-confirm')));
+      expect(confirm.onPressed, isNull);
+    });
+
+    testWidgets('fertilizer voice tab requires a recording (#271)',
+        (tester) async {
+      final provider = _buildProvider();
+      await provider.ensureTodaySeed();
+
+      await tester.pumpWidget(_wrap(provider));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('씨앗 심기'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('fertilizer-button')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('음성 녹음'));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('fertilizer-record-button')),
+          findsOneWidget);
+      final confirm = tester.widget<ElevatedButton>(
+          find.byKey(const ValueKey('fertilizer-confirm')));
+      expect(confirm.onPressed, isNull);
     });
 
     testWidgets('long quotes render smaller, short quotes keep 26 (#252)',

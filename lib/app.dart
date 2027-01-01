@@ -285,6 +285,7 @@ class AppShell extends StatelessWidget {
               minScaleFactor: 1.0,
               maxScaleFactor: 1.2,
               child: UpdateGate(
+                router: appRouter,
                 enabled: updateCheckEnabled,
                 child: child ?? const SizedBox.shrink(),
               ),

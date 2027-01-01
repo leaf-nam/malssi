@@ -116,6 +116,12 @@ void main() {
       await first.updateReview(
           fruitId: fruit.id, memo: '좋았다', fidelityScore: 4);
 
+      expect((await first.getFruits()).single.reviewedAt, at);
+      final editTime = at.add(const Duration(minutes: 15));
+      final editor = InMemoryFruitRepository(clock: () => editTime, store: store);
+      await editor.load();
+      await editor.updateReview(fruitId: fruit.id, memo: '좋았다', fidelityScore: 4);
+
       final second = InMemoryFruitRepository(store: store);
       await second.load();
 
@@ -124,6 +130,8 @@ void main() {
       expect(fruits.single.memo, '좋았다');
       expect(fruits.single.fidelityScore, 4);
       expect(fruits.single.isReviewed, isTrue);
+      expect(fruits.single.reviewedAt, editTime);
+      expect(fruits.single.reviewEdited, isTrue);
     });
   });
 

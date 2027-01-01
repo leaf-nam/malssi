@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:malssi/core/constants/seed_themes.dart';
 import 'package:malssi/core/services/debug_clock.dart';
+import 'package:malssi/core/services/history_store.dart';
 import 'package:malssi/core/services/local_store.dart';
 import 'package:malssi/features/quote.dart';
 import 'package:malssi/features/seed/domain/seed.dart';
@@ -68,24 +69,22 @@ class InMemorySeedRepository implements SeedRepository {
 
   static const _dateKeys = {'createdAt', 'plantedAt'};
 
-  /// 저장된 씨앗들을 불러온다. 저장소 미연결·빈 저장소에서는 아무 일도 없다.
-  /// `main()` 시작 시 1회 호출한다.
+  late final _history = _store == null ? null : HistoryStore<Seed>(
+    _store, StoreKeys.seeds,
+    (raw) => Seed.fromMap(decodeDates(raw, _dateKeys)),
+    (item) => item.id,
+  );
+
   Future<void> load() async {
-    final store = _store;
-    if (store == null) return;
-    final raws = await store.readList(StoreKeys.seeds);
+    final items = await _history?.load();
+    if (items == null) return;
     _seeds
       ..clear()
-      ..addEntries(raws.map((raw) {
-        final seed = Seed.fromMap(decodeDates(raw, _dateKeys));
-        return MapEntry(seed.id, seed);
-      }));
+      ..addEntries(items.map((item) => MapEntry(item.id, item)));
   }
 
   Future<void> _persist() async {
-    final store = _store;
-    if (store == null) return;
-    await store.writeList(StoreKeys.seeds, [
+    await _history?.save([
       for (final seed in _seeds.values)
         encodeDates(seed.toMap(), _dateKeys),
     ]);
@@ -203,15 +202,22 @@ class InMemorySeedRepository implements SeedRepository {
     if (!seed.isGrowing) {
       throw StateError('Seed is not growing: $seedId (${seed.status})');
     }
-    final stage = seed.growthStageAt(_clock());
+    final now = _clock();
+    final stage = seed.growthStageAt(now);
     if (stage >= Seed.maxGrowthStage) {
       throw StateError('Seed already complete: $seedId');
     }
     if (seed.hasFertilizedAt(stage)) {
       throw StateError('Fertilizer already used at stage $stage: $seedId');
     }
+    // #272: 다음 단계까지 1시간 미만이면 단계를 중간부터 시작하지 않는다.
+    // 현재 단계를 지금 마무리하고 다음 단계가 2시간 온전히 이어지도록 보정한다.
+    final remaining = seed.timeToNextStage(now);
+    final plantedAt = remaining < Seed.fertilizerReduction
+        ? now.subtract(Seed.stageInterval * (stage + 1))
+        : seed.plantedAt.subtract(Seed.fertilizerReduction);
     _seeds[seedId] = seed.copyWith(
-      plantedAt: seed.plantedAt.subtract(Seed.fertilizerReduction),
+      plantedAt: plantedAt,
       fertilizerStage: stage,
     );
     await refreshGrowth();

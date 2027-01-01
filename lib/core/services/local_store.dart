@@ -37,23 +37,37 @@ class PrefsLocalStore implements LocalStore {
 
   final SharedPreferences _prefs;
 
+  bool contains(String key) => _prefs.containsKey(key);
+
+  static const _schemaKey = 'historySchemaVersion';
+  int get historySchema => _prefs.getInt(_schemaKey) ?? 1;
+
+  Future<void> markHistorySchema() async {
+    if (!contains(_schemaKey) && !await _prefs.setInt(_schemaKey, 1)) {
+      throw StateError('Failed to save history schema');
+    }
+  }
+
   @override
   Future<List<Map<String, Object?>>> readList(String key) async {
     final raw = _prefs.getString(key);
-    if (raw == null || raw.isEmpty) return const [];
+    if (raw == null) return const [];
     final decoded = jsonDecode(raw);
-    if (decoded is! List) return const [];
+    if (decoded is! List) throw const FormatException('Expected list');
     return [
       for (final entry in decoded)
         if (entry is Map<String, dynamic>)
-          Map<String, Object?>.from(entry),
+          Map<String, Object?>.from(entry)
+        else
+          <String, Object?>{},
     ];
   }
 
   @override
-  Future<void> writeList(
-      String key, List<Map<String, Object?>> value) async {
-    await _prefs.setString(key, jsonEncode(value));
+  Future<void> writeList(String key, List<Map<String, Object?>> value) async {
+    if (!await _prefs.setString(key, jsonEncode(value))) {
+      throw StateError('Failed to save $key');
+    }
   }
 
   @override
@@ -74,7 +88,9 @@ class PrefsLocalStore implements LocalStore {
 /// 모델 `toMap()`의 `DateTime` 값을 ISO 문자열로 바꾼다.
 /// [dateKeys]에 든 키만 변환하고 나머지는 그대로 둔다.
 Map<String, Object?> encodeDates(
-    Map<String, dynamic> map, Set<String> dateKeys) {
+  Map<String, dynamic> map,
+  Set<String> dateKeys,
+) {
   return {
     for (final entry in map.entries)
       entry.key: dateKeys.contains(entry.key) && entry.value is DateTime
@@ -95,15 +111,16 @@ class StoredDate {
 
 /// ISO 문자열을 [StoredDate]로 되돌린다. [dateKeys] 외 키는 그대로 둔다.
 Map<String, dynamic> decodeDates(
-    Map<String, Object?> map, Set<String> dateKeys) {
+  Map<String, Object?> map,
+  Set<String> dateKeys,
+) {
   return {
     for (final entry in map.entries)
       entry.key: _decodeValue(entry.key, entry.value, dateKeys),
   };
 }
 
-dynamic _decodeValue(
-    String key, Object? value, Set<String> dateKeys) {
+dynamic _decodeValue(String key, Object? value, Set<String> dateKeys) {
   if (dateKeys.contains(key) && value is String) {
     final parsed = DateTime.tryParse(value);
     if (parsed != null) return StoredDate(parsed);

@@ -170,6 +170,8 @@ class CollectionNames {
   재사용을 막는다 (`Seed.hasFertilizedAt(stage)`). 단계가 바뀌면 다시 줄 수 있다.
   버튼을 누르면 오늘의 명언·저자를 다시 보여 주는 확인 시트를 거쳐
   한 번 더 읽고 마음에 새긴 뒤 적용한다.
+  다음 단계까지 1시간 미만이면 `plantedAt`을 현재 단계 완료 시점으로 보정해
+  다음 단계가 2시간 온전히 이어지게 한다 (#272).
   적용 후 완성 예정 시각이 당겨지므로 완성·성장 알림을 다시 예약하고
   홈 위젯·Live Activity 스냅샷을 갱신한다.
 - **향후 과제**: 성장 단계 연출 에셋 확정 시 §4.11 개정.
@@ -188,7 +190,9 @@ class CollectionNames {
 | quoteId     | `String`   | `quoteId`    | `''` (원천 명언 FK)        |
 | text        | `String`   | `text`       | `''` (명언 스냅샷)         |
 | author      | `String`   | `author`     | `''` (명언 스냅샷)         |
-| harvestedAt | `DateTime` | `harvestedAt`| `DateTime.now()`           |
+| harvestedAt | `DateTime` | `harvestedAt`| 누락 시 씨앗 날짜, 이후 현재 시각 |
+| reviewedAt | `DateTime?` | `reviewedAt` | 기존 기록은 null, 저장·수정 시 기기 시각 |
+| reviewEdited | `bool` | `reviewEdited` | 첫 리뷰는 false, 기존 리뷰를 고치면 true |
 | theme       | `String`   | `theme`      | `''` (수확 시점 `Quote.theme` 스냅샷 — §4.11) |
 | memo        | `String`   | `memo`       | `''` (그날의 후기, 미작성) |
 | fidelityScore | `int`    | `fidelityScore` | `0` (그날의 점수 0~5, `0` = 미평가) |

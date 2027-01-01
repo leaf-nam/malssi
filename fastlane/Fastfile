@@ -1,0 +1,19 @@
+before_all do
+  UI.user_error!("Run from the merged release workflow") unless
+    ENV["GITHUB_ACTIONS"] == "true" && ENV["GITHUB_EVENT_NAME"] == "pull_request" &&
+    ENV["GITHUB_REF"] == "refs/heads/main" && ENV["STORE_RELEASE_ENABLED"] == "true"
+end
+
+lane :play_release do
+  upload_to_play_store(
+    package_name: "com.leaf.malssi",
+    json_key_data: ENV.fetch("PLAY_SERVICE_ACCOUNT_JSON"),
+    aab: File.join(ENV.fetch("GITHUB_WORKSPACE"), "build/app/outputs/bundle/release/app-release.aab"),
+    metadata_path: File.join(ENV.fetch("GITHUB_WORKSPACE"), "build/release-notes/android"),
+    track: "production",
+    release_status: "completed",
+    skip_upload_metadata: true, skip_upload_images: true, skip_upload_screenshots: true,
+    skip_upload_changelogs: false,
+    changes_not_sent_for_review: false, rescue_changes_not_sent_for_review: false
+  )
+end

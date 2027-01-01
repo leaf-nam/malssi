@@ -1,3 +1,5 @@
+import 'package:malssi/core/services/model_date.dart';
+
 class Seed {
   final String id;
   final String dateKey;
@@ -69,7 +71,7 @@ class Seed {
 
   factory Seed.fromMap(Map<String, dynamic> map) {
     final createdAt =
-        (map['createdAt'] as dynamic).toDate() ?? DateTime.now();
+        modelDate(map['createdAt']) ?? modelDate(map['dateKey']) ?? DateTime.now();
     final rawFertilizerStage = map['fertilizerStage'];
     // v1.1.3 초안의 bool 필드(fertilizerUsed)도 읽어 마이그레이션한다.
     final legacyFertilizerUsed = map['fertilizerUsed'] == true;
@@ -87,7 +89,7 @@ class Seed {
       theme: map['theme'] ?? '',
       growthStage: map['growthStage'] ?? 0,
       plantedAt:
-          (map['plantedAt'] as dynamic)?.toDate() ?? createdAt,
+          modelDate(map['plantedAt']) ?? createdAt,
       fertilizerStage: fertilizerStage,
     );
   }
@@ -142,6 +144,23 @@ class Seed {
     final elapsed =
         now.difference(plantedAt).inSeconds ~/ stageInterval.inSeconds;
     return elapsed.clamp(0, Seed.maxGrowthStage);
+  }
+
+  /// [now] 기준 다음 단계 도달 시각 (#272).
+  /// 성장 중이 아니거나 이미 최종 단계면 `null`.
+  DateTime? nextStageAt(DateTime now) {
+    if (!isGrowing) return null;
+    final stage = growthStageAt(now);
+    if (stage >= maxGrowthStage) return null;
+    return plantedAt.add(stageInterval * (stage + 1));
+  }
+
+  /// [now] 기준 다음 단계까지 남은 시간 (#272). 최종 단계면 `Duration.zero`.
+  Duration timeToNextStage(DateTime now) {
+    final next = nextStageAt(now);
+    if (next == null) return Duration.zero;
+    final remaining = next.difference(now);
+    return remaining.isNegative ? Duration.zero : remaining;
   }
 
   /// 당일 마감(14시)을 넘겨 심을 수 없게 된 `locked` 씨앗인지 (#147).

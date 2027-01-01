@@ -53,3 +53,14 @@ android/app/upload-keystore.jks
 
 # Widget Preview related
 .widget_preview/
+
+# Store release tooling
+.bundle/
+vendor/bundle/
+*.p8
+fastlane/report.xml
+fastlane/README.md
+fastlane/test_output/
+fastlane/service-account*.json
+
+tool/release/__pycache__/
