@@ -1,3 +1,5 @@
+require_relative "cloud_build"
+
 before_all do
   UI.user_error!("Run from the merged release workflow") unless
     ENV["GITHUB_ACTIONS"] == "true" && ENV["GITHUB_EVENT_NAME"] == "push" &&
@@ -17,4 +19,53 @@ lane :play_release do
     skip_upload_changelogs: false,
     changes_not_sent_for_review: false, rescue_changes_not_sent_for_review: false
   )
+end
+
+lane :apple_release do
+  key = app_store_connect_api_key(
+    key_id: ENV.fetch("ASC_KEY_ID"), issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+    key_content: ENV.fetch("ASC_KEY_P8_BASE64"), is_key_content_base64: true,
+    in_house: false
+  )
+  api = AppleAPI.new { Spaceship::ConnectAPI::Token.create(**key).text }
+  version = ENV.fetch("APP_VERSION")
+  cloud = CloudBuild.new(api: api, workflow: ENV.fetch("XCODE_WORKFLOW_ID"),
+                         version: version, sha: ENV.fetch("RELEASE_SHA"), tag: ENV["RELEASE_TAG"])
+  state = lambda do
+    api.request("apps/#{CloudBuild::APP}/appStoreVersions?filter%5Bplatform%5D=IOS&filter%5BversionString%5D=#{version}&include=build")
+       .fetch("data").first
+  end
+  current = state.call
+  accepted = %w[WAITING_FOR_REVIEW IN_REVIEW PENDING_APPLE_RELEASE PENDING_DEVELOPER_RELEASE PROCESSING_FOR_DISTRIBUTION READY_FOR_DISTRIBUTION]
+  if current && accepted.include?(current.dig("attributes", "appVersionState"))
+    UI.success("App Store #{version} already submitted. Skipping duplicate.")
+    next
+  end
+  archive = cloud.wait(cloud.start)
+  attached = current&.dig("relationships", "build", "data", "id")
+  UI.user_error!("A different build is already selected") if attached && attached != archive.fetch("id")
+  info = archive.fetch("attributes")
+  submission = {}
+  if info["usesNonExemptEncryption"].nil?
+    unless ENV["IOS_EXEMPT_VERSION"] == version
+      UI.user_error!("Complete export compliance for build #{info.fetch('version')} in App Store Connect, then retry this job.")
+    end
+    submission[:export_compliance_uses_encryption] = false
+  end
+
+  upload_to_app_store(
+    api_key: key, app_identifier: CloudBuild::BUNDLE, app_version: version,
+    build_number: info.fetch("version"), skip_binary_upload: true, skip_screenshots: true,
+    release_notes: { "ko" => File.read(File.join(ENV.fetch("GITHUB_WORKSPACE"), "build/release-notes/ios.txt")) },
+    submission_information: submission, force: true, submit_for_review: true,
+    automatic_release: true, precheck_include_in_app_purchases: false
+  )
+  # Deliver may return without submitting after a failed precheck.
+  submitted = 12.times.any? do |attempt|
+    sleep 10 if attempt.positive?
+    record = state.call
+    record && record.dig("relationships", "build", "data", "id") == archive.fetch("id") &&
+      accepted.include?(record.dig("attributes", "appVersionState"))
+  end
+  UI.user_error!("App Store Connect has not confirmed this submission") unless submitted
 end
