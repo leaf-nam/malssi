@@ -29,6 +29,19 @@ def validate(branch, pubspec, previous, markdown):
     return version, build, play
 
 
+# The #278 environment rejection happened before tag creation and Play upload.
+# This exact base can be used only until the next main push.
+FAILED_BASE = "78ec1538b1017f01726f21013060f10bd5c236cc"
+
+
+def recovery_allowed(base, version, paths):
+    return (base == FAILED_BASE and version == ("1.1.4", "11")
+            and bool(paths) and all(
+                path in {".github/workflows/store-release.yml", "fastlane/Fastfile", "AGENTS.md"}
+                or path.startswith(("tool/release/", "docs/workflow/", "docs/progress/"))
+                for path in paths))
+
+
 def prepare():
     pubspec = Path("pubspec.yaml").read_text()
     version, _ = version_of(pubspec)
@@ -38,6 +51,13 @@ def prepare():
         if not re.fullmatch("[0-9a-f]{40}", base):
             raise ValueError("Invalid base revision")
         previous = subprocess.check_output(["git", "show", base + ":pubspec.yaml"], text=True)
+        if base == FAILED_BASE and version_of(previous) == version_of(pubspec):
+            paths = subprocess.check_output(
+                ["git", "diff", "--no-renames", "--name-only", base, "HEAD"], text=True
+            ).splitlines()
+            if recovery_allowed(base, version_of(pubspec), paths):
+                print("Recovering unpublished #278 with unchanged app sources")
+                previous = None
     branch = os.environ["RELEASE_BRANCH"]
     if branch == "main" and os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch":
         branch = f"release/{version}"
