@@ -40,7 +40,8 @@ class CloudBuild
   BUNDLE = "com.leaf.malssi"
   APP = "6809503160"
 
-  def initialize(api:, workflow:, version:, sha:)
+  def initialize(api:, workflow:, version:, sha:, tag: nil)
+    @tag = tag || "v#{version}"
     raise "Invalid workflow" unless workflow.match?(/\A[\da-f-]{36}\z/i)
     raise "Invalid version" unless version.match?(/\A\d+\.\d+\.\d+\z/)
     raise "Invalid revision" unless sha.match?(/\A[0-9a-f]{40}\z/)
@@ -51,7 +52,7 @@ class CloudBuild
     page = @api.request("ciWorkflows/#{@workflow}/buildRuns?include=sourceBranchOrTag&limit=50")
     refs = page.fetch("included", []).select do |item|
       item["type"] == "scmGitReferences" &&
-        item.dig("attributes", "canonicalName") == "refs/tags/v#{@version}"
+        item.dig("attributes", "canonicalName") == "refs/tags/#{@tag}"
     end.map { |item| item.fetch("id") }
     page.fetch("data").select do |run|
       attrs = run.fetch("attributes")
@@ -73,7 +74,7 @@ class CloudBuild
       return run.fetch("id") if run
       tag = @api.enum_for(:references, repo.fetch("id")).find do |ref|
         attrs = ref.fetch("attributes")
-        !attrs["isDeleted"] && attrs["kind"] == "TAG" && attrs["canonicalName"] == "refs/tags/v#{@version}"
+        !attrs["isDeleted"] && attrs["kind"] == "TAG" && attrs["canonicalName"] == "refs/tags/#{@tag}"
       end
       if tag
         data = {
@@ -87,7 +88,7 @@ class CloudBuild
       end
       sleep 20 if attempt < 14
     end
-    raise "Apple did not sync release tag v#{@version}"
+    raise "Apple did not sync release tag #{@tag}"
   end
 
   def archive(id)
@@ -100,7 +101,11 @@ class CloudBuild
     builds = page.fetch("data")
     return if builds.empty?
     raise "Expected one archive" unless builds.one?
-    build = builds.first
+    id = builds.first.fetch("id")
+    # Cloud run listings may contain only a build ID.
+    page = @api.request("builds/#{id}?include=app,preReleaseVersion")
+    build = page.fetch("data")
+    raise "Unexpected build" unless build.fetch("id") == id
     included = page.fetch("included")
     app = included.find { |item| item["type"] == "apps" }
     version = included.find { |item| item["type"] == "preReleaseVersions" }

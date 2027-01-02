@@ -34,6 +34,8 @@ class MergedReleaseTest(unittest.TestCase):
     def test_apple_only_requires_exact_tag_base_and_unchanged_app(self):
         version = ("1.1.4", "11")
         paths = ["fastlane/Fastfile", ".github/workflows/store-release.yml"]
+        paths += ["ios/MalssiWidget/Info.plist", "ios/Runner.xcodeproj/project.pbxproj"]
+        self.assertFalse(apple_only(PLAY_BASE, version, paths + ["ios/Runner/Info.plist"]))
         self.assertTrue(apple_only(PLAY_BASE, version, paths))
         self.assertFalse(apple_only("a" * 40, version, paths))
         self.assertFalse(apple_only(PLAY_BASE, ("1.1.4", "12"), paths))

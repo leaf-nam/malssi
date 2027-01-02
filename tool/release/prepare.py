@@ -41,7 +41,8 @@ def apple_only(base, version, paths):
     return (base == PLAY_BASE and version == ("1.1.4", "11")
             and bool(paths) and all(
                 path in {".github/workflows/store-release.yml", "fastlane/Fastfile",
-                         "fastlane/cloud_build.rb", "AGENTS.md"}
+                         "fastlane/cloud_build.rb", "AGENTS.md",
+                         "ios/MalssiWidget/Info.plist", "ios/Runner.xcodeproj/project.pbxproj"}
                 or path.startswith(("tool/release/", "docs/workflow/", "docs/progress/"))
                 for path in paths))
 
@@ -64,7 +65,13 @@ def prepare():
                 tag = subprocess.check_output(["git", "rev-parse", "refs/tags/v1.1.4^{commit}"], text=True).strip()
                 if tag != PLAY_BASE:
                     raise ValueError("Unexpected v1.1.4 tag")
-                existing_sha = tag
+                existing_sha = "2bfa964d32c88443814f6e87d66d1fadb094b805"
+                ios = subprocess.check_output(
+                    ["git", "rev-parse", "refs/tags/v1.1.4-ios.1^{commit}"], text=True
+                ).strip()
+                if ios != existing_sha:
+                    raise ValueError("Unexpected iOS recovery tag")
+                subprocess.run(["git", "diff", "--exit-code", ios, "HEAD", "--", "ios"], check=True)
                 print("v1.1.4 already submitted to Play. Only App Store submission will run.")
                 previous = None
     branch = os.environ["RELEASE_BRANCH"]

@@ -30,7 +30,7 @@ lane :apple_release do
   api = AppleAPI.new { Spaceship::ConnectAPI::Token.create(**key).text }
   version = ENV.fetch("APP_VERSION")
   cloud = CloudBuild.new(api: api, workflow: ENV.fetch("XCODE_WORKFLOW_ID"),
-                         version: version, sha: ENV.fetch("RELEASE_SHA"))
+                         version: version, sha: ENV.fetch("RELEASE_SHA"), tag: ENV["RELEASE_TAG"])
   state = lambda do
     api.request("apps/#{CloudBuild::APP}/appStoreVersions?filter%5Bplatform%5D=IOS&filter%5BversionString%5D=#{version}&include=build")
        .fetch("data").first

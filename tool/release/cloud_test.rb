@@ -31,7 +31,9 @@ class FakeAPI
     when "ciBuildRuns/new"
       { "data" => { "attributes" => { "completionStatus" => state, "sourceCommit" => { "commitSha" => commit } } } }
     when %r{ciBuildRuns/new/builds\?}
-      { "data" => [{ "id" => "build", "attributes" => { "version" => "33", "processingState" => processing } }],
+      { "data" => [{ "id" => "build" }] }
+    when "builds/build?include=app,preReleaseVersion"
+      { "data" => { "id" => "build", "attributes" => { "version" => "33", "processingState" => processing } },
         "included" => [
           { "type" => "apps", "id" => "6809503160", "attributes" => { "bundleId" => bundle } },
           { "type" => "preReleaseVersions", "attributes" => { "version" => version, "platform" => "IOS" } }

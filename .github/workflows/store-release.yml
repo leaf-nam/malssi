@@ -76,6 +76,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       sha: ${{ steps.pin.outputs.sha }}
+      tag: ${{ steps.pin.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -85,12 +86,13 @@ jobs:
       - name: Tag the verified release commit
         id: pin
         env:
-          TAG: v${{ needs.verify.outputs.version }}
+          TAG: ${{ needs.verify.outputs.existing_sha != '' && 'v1.1.4-ios.1' || format('v{0}', needs.verify.outputs.version) }}
           EXISTING_SHA: ${{ needs.verify.outputs.existing_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           if [ -n "$EXISTING_SHA" ]; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$EXISTING_SHA"
             echo "sha=$EXISTING_SHA" >> "$GITHUB_OUTPUT"
@@ -174,6 +176,7 @@ jobs:
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
           XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
+          RELEASE_TAG: ${{ needs.tag.outputs.tag }}
           RELEASE_SHA: ${{ needs.tag.outputs.sha }}
           IOS_EXEMPT_VERSION: ${{ vars.IOS_EXEMPT_VERSION }}
 
