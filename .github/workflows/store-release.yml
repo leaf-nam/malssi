@@ -53,7 +53,7 @@ jobs:
       - id: notes
         if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch' || steps.merged.outputs.pr != ''
         env:
-          BASE_SHA: ${{ github.event.before || github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
           RELEASE_BRANCH: ${{ steps.merged.outputs.branch || env.RELEASE_BRANCH }}
           RELEASE_PR: ${{ steps.merged.outputs.pr || env.RELEASE_PR }}
         run: python3 tool/release/prepare.py
