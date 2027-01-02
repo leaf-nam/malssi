@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 35
     outputs:
       version: ${{ steps.notes.outputs.version }}
+      existing_sha: ${{ steps.notes.outputs.existing_sha }}
       pr: ${{ steps.merged.outputs.pr }}
       branch: ${{ steps.merged.outputs.branch }}
     steps:
@@ -38,6 +39,8 @@ jobs:
           bundler-cache: true
       - run: |
           python3 -m unittest discover -s tool/release
+          ruby tool/release/cloud_test.rb
+          ruby tool/release/apple_lane_test.rb
           bundle exec fastlane lanes
       - id: merged
         if: github.event_name == 'push' && !github.event.forced
@@ -71,30 +74,34 @@ jobs:
       needs.verify.outputs.pr != '' && needs.verify.outputs.version != '' &&
       vars.STORE_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
-    environment: store-production
+    outputs:
+      sha: ${{ steps.pin.outputs.sha }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check configuration without exposing credentials
-        env:
-          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
-          ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
-          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
-        run: python3 tool/release/preflight.py
       - name: Tag the verified release commit
+        id: pin
         env:
           TAG: v${{ needs.verify.outputs.version }}
+          EXISTING_SHA: ${{ needs.verify.outputs.existing_sha }}
           GH_TOKEN: ${{ github.token }}
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if [ -n "$EXISTING_SHA" ]; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)" = "$EXISTING_SHA"
+            echo "sha=$EXISTING_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Create only. A pre-existing tag must never trigger another upload.
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
 
   android:
+    if: needs.verify.outputs.existing_sha == ''
     needs: [verify, tag]
     env:
       RELEASE_BRANCH: ${{ needs.verify.outputs.branch }}
@@ -106,6 +113,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - name: Check configuration without exposing credentials
+        env:
+          UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+          ANDROID_KEY_PROPERTIES_BASE64: ${{ secrets.ANDROID_KEY_PROPERTIES_BASE64 }}
+          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+        run: python3 tool/release/preflight.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -136,8 +149,37 @@ jobs:
         env:
           PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
 
+  ios:
+    needs: [verify, tag]
+    runs-on: ubuntu-latest
+    environment: store-production
+    timeout-minutes: 120
+    env:
+      RELEASE_BRANCH: ${{ needs.verify.outputs.branch }}
+      RELEASE_PR: ${{ needs.verify.outputs.pr }}
+      APP_VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+          bundler-cache: true
+      - run: python3 tool/release/prepare.py
+      - name: Archive in Xcode Cloud and submit to App Review
+        run: bundle exec fastlane apple_release
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+          XCODE_WORKFLOW_ID: ${{ vars.XCODE_WORKFLOW_ID }}
+          RELEASE_SHA: ${{ needs.tag.outputs.sha }}
+          IOS_EXEMPT_VERSION: ${{ vars.IOS_EXEMPT_VERSION }}
+
   release:
-    needs: [verify, android]
+    if: needs.verify.outputs.existing_sha == ''
+    needs: [verify, android, ios]
     env:
       RELEASE_BRANCH: ${{ needs.verify.outputs.branch }}
       RELEASE_PR: ${{ needs.verify.outputs.pr }}
