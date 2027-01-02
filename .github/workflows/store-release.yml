@@ -2,11 +2,14 @@ name: Store release
 on:
   pull_request:
     branches: [main, 'release/**']
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 env:
   FASTLANE_OPT_OUT_USAGE: '1'
@@ -17,16 +20,13 @@ env:
 
 jobs:
   verify:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.action != 'closed' && (github.base_ref != 'main' || startsWith(github.head_ref, 'release/'))) ||
-      (github.event.pull_request.merged && github.base_ref == 'main' && startsWith(github.head_ref, 'release/') &&
-       github.event.pull_request.head.repo.full_name == github.repository)
+    if: github.event_name != 'pull_request' || github.base_ref != 'main' || startsWith(github.head_ref, 'release/')
     runs-on: ubuntu-latest
     timeout-minutes: 35
     outputs:
       version: ${{ steps.notes.outputs.version }}
-      build: ${{ steps.notes.outputs.build }}
+      pr: ${{ steps.merged.outputs.pr }}
+      branch: ${{ steps.merged.outputs.branch }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,10 +39,20 @@ jobs:
       - run: |
           python3 -m unittest discover -s tool/release
           bundle exec fastlane lanes
-      - id: notes
-        if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch'
+      - id: merged
+        if: github.event_name == 'push' && !github.event.forced
         env:
-          BASE_SHA: ${{ github.base_ref == 'main' && github.event.pull_request.base.sha || '' }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" |
+            python3 tool/release/merged.py >> "$GITHUB_OUTPUT"
+      - id: notes
+        if: github.base_ref == 'main' || github.event_name == 'workflow_dispatch' || steps.merged.outputs.pr != ''
+        env:
+          BASE_SHA: ${{ github.event.before || github.event.pull_request.base.sha }}
+          RELEASE_BRANCH: ${{ steps.merged.outputs.branch || env.RELEASE_BRANCH }}
+          RELEASE_PR: ${{ steps.merged.outputs.pr || env.RELEASE_PR }}
         run: python3 tool/release/prepare.py
       - uses: subosito/flutter-action@v2
         with:
@@ -57,10 +67,9 @@ jobs:
   tag:
     needs: verify
     if: >-
-      github.event_name == 'pull_request' && github.event.action == 'closed' &&
-      github.event.pull_request.merged && github.base_ref == 'main' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      startsWith(github.head_ref, 'release/') && vars.STORE_RELEASE_ENABLED == 'true'
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.verify.outputs.pr != '' && needs.verify.outputs.version != '' &&
+      vars.STORE_RELEASE_ENABLED == 'true'
     runs-on: ubuntu-latest
     environment: store-production
     permissions:
@@ -68,7 +77,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          persist-credentials: false
       - name: Check configuration without exposing credentials
         env:
           UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
@@ -78,18 +87,18 @@ jobs:
       - name: Tag the verified release commit
         env:
           TAG: v${{ needs.verify.outputs.version }}
-          MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          test "$GITHUB_SHA" = "$MERGE_SHA"
-          test "$(git rev-parse HEAD)" = "$MERGE_SHA"
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
-            test "$(git rev-list -1 "$TAG")" = "$MERGE_SHA"
-          else
-            git push origin "$MERGE_SHA:refs/tags/$TAG"
-          fi
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          # Create only. A pre-existing tag must never trigger another upload.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
 
   android:
     needs: [verify, tag]
+    env:
+      RELEASE_BRANCH: ${{ needs.verify.outputs.branch }}
+      RELEASE_PR: ${{ needs.verify.outputs.pr }}
     runs-on: ubuntu-latest
     environment: store-production
     timeout-minutes: 45
@@ -129,6 +138,9 @@ jobs:
 
   release:
     needs: [verify, android]
+    env:
+      RELEASE_BRANCH: ${{ needs.verify.outputs.branch }}
+      RELEASE_PR: ${{ needs.verify.outputs.pr }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

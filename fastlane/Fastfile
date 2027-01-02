@@ -1,6 +1,7 @@
 before_all do
   UI.user_error!("Run from the merged release workflow") unless
-    ENV["GITHUB_ACTIONS"] == "true" && ENV["GITHUB_EVENT_NAME"] == "pull_request" &&
+    ENV["GITHUB_ACTIONS"] == "true" && ENV["GITHUB_EVENT_NAME"] == "push" &&
+    ENV["RELEASE_PR"].to_s.match?(/\A[1-9]\d*\z/) &&
     ENV["GITHUB_REF"] == "refs/heads/main" && ENV["STORE_RELEASE_ENABLED"] == "true"
 end
 
